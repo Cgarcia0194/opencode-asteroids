@@ -46,3 +46,4 @@ Luego visita `http://localhost:3000`.
 - Partículas de explosión al destruir asteroides
 - Power-up de velocidad (rombo cian): al recogerlo duplica el empuje durante 5 s, con una breve recarga al terminar
 - Estrella fugaz (estrella dorada con estela y destello): aparece cada 8–14 s, cruza en línea recta a alta velocidad y desaparece por tiempo sin partirse; al dispararle suma 500 puntos y una vida extra (tope 5)
+- asa
