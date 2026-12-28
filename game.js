@@ -35,7 +35,7 @@ const VELOCIDAD_COOLDOWN = 3;    // segundos de recarga tras terminar
 const POWERUP_CHANCE     = 0.15;
 
 const ESTRELLA_SPEED     = 260;
-const ESTRELLA_TTL       = 4;
+const ESTRELLA_TTL       = 6;
 const ESTRELLA_POINTS    = 500;
 const ESTRELLA_SPAWN_MIN = 8;
 const ESTRELLA_SPAWN_MAX = 14;

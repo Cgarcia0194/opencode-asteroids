@@ -4,7 +4,7 @@ Clon del clásico arcade **Asteroids** implementado en canvas HTML5 puro, sin de
 
 ## Descripción
 
-Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Al destruir asteroides puede aparecer un power-up de velocidad que duplica el empuje de la nave durante 5 segundos. De vez en cuando cruza el campo una estrella fugaz dorada: se mueve mucho más rápido, se desvanece a los 4 segundos y al destruirla otorga 500 puntos y una vida extra (hasta un máximo de 5).
+Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Al destruir asteroides puede aparecer un power-up de velocidad que duplica el empuje de la nave durante 5 segundos. De vez en cuando cruza el campo una estrella fugaz dorada: se mueve mucho más rápido, se desvanece a los 6 segundos y al destruirla otorga 500 puntos y una vida extra (hasta un máximo de 5).
 
 ## Tecnologías
 
