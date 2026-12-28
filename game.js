@@ -34,6 +34,13 @@ const VELOCIDAD_MULT     = 2;
 const VELOCIDAD_COOLDOWN = 3;    // segundos de recarga tras terminar
 const POWERUP_CHANCE     = 0.15;
 
+const ESTRELLA_SPEED     = 260;
+const ESTRELLA_TTL       = 4;
+const ESTRELLA_POINTS    = 500;
+const ESTRELLA_SPAWN_MIN = 8;
+const ESTRELLA_SPAWN_MAX = 14;
+const MAX_VIDAS          = 5;
+
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
   constructor(x, y, angle) {
@@ -73,6 +80,8 @@ class Asteroid {
     this.y    = y;
     this.size = size;
     this.radius = RADII[size];
+    this.puntos = POINTS[size];
+    this.esEspecial = false;
     this.dead = false;
 
     const angle = rand(0, Math.PI * 2);
@@ -119,6 +128,83 @@ class Asteroid {
       ctx.lineTo(this.verts[i][0], this.verts[i][1]);
     ctx.closePath();
     ctx.stroke();
+    ctx.restore();
+  }
+}
+
+class ShootingStar {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.puntos = ESTRELLA_POINTS;
+    this.esEspecial = true;
+    this.ttl = ESTRELLA_TTL;
+    this.dead = false;
+    this.trail = [];
+
+    const angle = rand(0, Math.PI * 2);
+    const speed = ESTRELLA_SPEED + rand(-30, 30);
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.rot = angle;
+    this.rotSpeed = rand(-2, 2);
+  }
+
+  update(dt) {
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 12) this.trail.shift();
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.rot += this.rotSpeed * dt;
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  split() {
+    return [];
+  }
+
+  draw() {
+    if (this.ttl < 1.2 && Math.floor(this.ttl * 10) % 2 === 0) return;
+
+    const fade = Math.min(1, this.ttl / 1.2);
+    const alpha = fade * (0.75 + 0.25 * Math.sin(this.ttl * 18));
+    ctx.save();
+
+    for (let i = 1; i < this.trail.length; i++) {
+      const p = this.trail[i - 1];
+      const q = this.trail[i];
+      if (Math.abs(p.x - q.x) > W / 2 || Math.abs(p.y - q.y) > H / 2) continue;
+      const t = i / this.trail.length;
+      ctx.strokeStyle = `rgba(255, 210, 90, ${(alpha * t * 0.7).toFixed(2)})`;
+      ctx.lineWidth = 1 + t * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
+
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.shadowColor = '#ffd24a';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = `rgba(255, 224, 120, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = i % 2 === 0 ? this.radius : this.radius * 0.38;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255, 245, 190, ${(alpha * 0.85).toFixed(2)})`;
+    ctx.fill();
     ctx.restore();
   }
 }
@@ -227,9 +313,10 @@ class Ship {
 
 // ── Partículas (explosión) ────────────────────────────────────────────────────
 class Particle {
-  constructor(x, y) {
+  constructor(x, y, rgb = '255,255,255') {
     this.x  = x;
     this.y  = y;
+    this.rgb = rgb;
     const angle = rand(0, Math.PI * 2);
     const speed = rand(30, 130);
     this.vx   = Math.cos(angle) * speed;
@@ -248,7 +335,7 @@ class Particle {
 
   draw() {
     const alpha = this.ttl / this.life;
-    ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
+    ctx.strokeStyle = `rgba(${this.rgb},${alpha.toFixed(2)})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(this.x, this.y);
@@ -305,6 +392,7 @@ let ship, bullets, asteroids, particles, powerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let estrellaTimer, bonusTimer, bonusText;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -318,6 +406,16 @@ function spawnAsteroids(count) {
   }
 }
 
+function spawnEstrella() {
+  const SAFE_DIST = 160;
+  let x, y;
+  do {
+    x = rand(0, W);
+    y = rand(0, H);
+  } while (Math.hypot(x - ship.x, y - ship.y) < SAFE_DIST);
+  asteroids.push(new ShootingStar(x, y));
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
@@ -328,6 +426,9 @@ function initGame() {
   lives  = 3;
   level  = 1;
   state  = 'playing';
+  estrellaTimer = rand(ESTRELLA_SPAWN_MIN, ESTRELLA_SPAWN_MAX);
+  bonusTimer = 0;
+  bonusText  = '';
   spawnAsteroids(4);
 }
 
@@ -336,12 +437,13 @@ function nextLevel() {
   bullets   = [];
   particles = [];
   powerUps  = [];
+  estrellaTimer = rand(ESTRELLA_SPAWN_MIN, ESTRELLA_SPAWN_MAX);
   ship.reset();
   spawnAsteroids(3 + level);
 }
 
-function explode(x, y, count = 8) {
-  for (let i = 0; i < count; i++) particles.push(new Particle(x, y));
+function explode(x, y, count = 8, rgb = '255,255,255') {
+  for (let i = 0; i < count; i++) particles.push(new Particle(x, y, rgb));
 }
 
 function killShip() {
@@ -358,6 +460,8 @@ function killShip() {
 
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
+  if (bonusTimer > 0) bonusTimer = Math.max(0, bonusTimer - dt);
+
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
@@ -376,6 +480,14 @@ function update(dt) {
     asteroids.forEach(a => a.update(dt));
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
     return;
+  }
+
+  estrellaTimer -= dt;
+  if (estrellaTimer <= 0) {
+    if (asteroids.length > 1 && !asteroids.some(a => a.esEspecial)) spawnEstrella();
+    estrellaTimer = asteroids.length > 1
+      ? rand(ESTRELLA_SPAWN_MIN, ESTRELLA_SPAWN_MAX)
+      : 2;
   }
 
   // Disparar
@@ -400,14 +512,25 @@ function update(dt) {
       if (!a.dead && !b.dead && dist(b, a) < a.radius) {
         b.dead = true;
         a.dead = true;
-        score += POINTS[a.size];
-        explode(a.x, a.y, a.size * 5);
-        newAsteroids.push(...a.split());
-        if (Math.random() < POWERUP_CHANCE &&
-            ship.velocidad <= 0 && ship.velocidadCooldown <= 0 &&
-            powerUps.length === 0) {
-          powerUps.push(new PowerUp(a.x, a.y));
+        score += a.puntos;
+        if (a.esEspecial) {
+          explode(a.x, a.y, 16, '255,210,90');
+          if (lives < MAX_VIDAS) {
+            lives++;
+            bonusText = `ESTRELLA FUGAZ  +${ESTRELLA_POINTS}  +1 VIDA`;
+          } else {
+            bonusText = `ESTRELLA FUGAZ  +${ESTRELLA_POINTS}  VIDAS AL MÁXIMO`;
+          }
+          bonusTimer = 2.5;
+        } else {
+          explode(a.x, a.y, a.size * 5);
+          if (Math.random() < POWERUP_CHANCE &&
+              ship.velocidad <= 0 && ship.velocidadCooldown <= 0 &&
+              powerUps.length === 0) {
+            powerUps.push(new PowerUp(a.x, a.y));
+          }
         }
+        newAsteroids.push(...a.split());
       }
     }
   }
@@ -474,6 +597,11 @@ function drawHUD() {
   } else if (ship.velocidadCooldown > 0) {
     ctx.fillStyle = 'rgba(0, 255, 255, 0.45)';
     ctx.fillText(`VELOCIDAD  RECARGANDO ${ship.velocidadCooldown.toFixed(1)}s`, 14, 46);
+  }
+
+  if (bonusTimer > 0) {
+    ctx.fillStyle = '#ffd24a';
+    ctx.fillText(bonusText, W / 2, 48);
   }
 }
 
