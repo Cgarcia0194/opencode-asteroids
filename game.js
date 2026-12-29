@@ -41,6 +41,47 @@ const ESTRELLA_SPAWN_MIN = 8;
 const ESTRELLA_SPAWN_MAX = 14;
 const MAX_VIDAS          = 5;
 
+// ── Skins de la nave ──────────────────────────────────────────────────────────
+const SKINS = [
+  { nombre: 'CLÁSICA',  casco: '#ffffff', llama: 'rgba(255, 130, 0, 0.85)',  boost: '#00ffff', detalle: null,      brillo: 0  },
+  { nombre: 'NEÓN',     casco: '#39ff14', llama: 'rgba(57, 255, 20, 0.85)',  boost: '#7dffea', detalle: '#39ff14', brillo: 8  },
+  { nombre: 'INFERNO',  casco: '#ff6a00', llama: 'rgba(255, 210, 90, 0.9)',  boost: '#ffe066', detalle: '#ffd24a', brillo: 6  },
+  { nombre: 'FANTASMA', casco: '#b388ff', llama: 'rgba(179, 136, 255, 0.85)', boost: '#f2e6ff', detalle: '#b388ff', brillo: 10 },
+  { nombre: 'TITANIO',  casco: '#9fb3c8', llama: 'rgba(255, 170, 80, 0.85)', boost: '#e6f4ff', detalle: '#9fb3c8', brillo: 0  },
+];
+
+const SKIN_STORAGE_KEY = 'asteroids.skin';
+
+let skinIndex = cargarSkin();
+let skinNoticeTimer = 0;
+
+function skinActual() {
+  return SKINS[skinIndex];
+}
+
+function cargarSkin() {
+  try {
+    const guardada = parseInt(localStorage.getItem(SKIN_STORAGE_KEY), 10);
+    if (Number.isInteger(guardada) && guardada >= 0 && guardada < SKINS.length) return guardada;
+  } catch (e) {}
+  return 0;
+}
+
+function guardarSkin(i) {
+  try { localStorage.setItem(SKIN_STORAGE_KEY, String(i)); } catch (e) {}
+}
+
+function seleccionarSkin(i) {
+  skinIndex = wrap(i, SKINS.length);
+  skinNoticeTimer = 1.2;
+  guardarSkin(skinIndex);
+}
+
+function colorConAlpha(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
   constructor(x, y, angle) {
@@ -279,14 +320,21 @@ class Ship {
     // Parpadeo durante invencibilidad de reaparición
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
+    const skin    = skinActual();
     const boosted = this.velocidad > 0;
+    const color   = boosted ? skin.boost : skin.casco;
 
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = boosted ? '#0ff' : '#fff';
+    ctx.strokeStyle = color;
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
+
+    if (skin.brillo > 0 || boosted) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur  = boosted ? 14 : skin.brillo;
+    }
 
     // Silueta clásica: triángulo con muesca trasera
     ctx.beginPath();
@@ -297,13 +345,25 @@ class Ship {
     ctx.closePath();
     ctx.stroke();
 
+    // Detalle interior de la skin
+    if (skin.detalle) {
+      ctx.strokeStyle = boosted ? skin.boost : skin.detalle;
+      ctx.beginPath();
+      ctx.moveTo( 11, 0);
+      ctx.lineTo( -2, 0);
+      ctx.stroke();
+    }
+
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur  = 0;
+
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
       ctx.beginPath();
       ctx.moveTo(-8, -4);
       ctx.lineTo(-8 - rand(boosted ? 10 : 6, boosted ? 22 : 14), 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = boosted ? 'rgba(0, 255, 255, 0.9)' : 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = boosted ? colorConAlpha(skin.boost, 0.9) : skin.llama;
       ctx.stroke();
     }
 
@@ -461,6 +521,12 @@ function killShip() {
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
   if (bonusTimer > 0) bonusTimer = Math.max(0, bonusTimer - dt);
+  if (skinNoticeTimer > 0) skinNoticeTimer = Math.max(0, skinNoticeTimer - dt);
+
+  if (pressed('KeyS')) seleccionarSkin((skinIndex + 1) % SKINS.length);
+  for (let i = 0; i < SKINS.length; i++) {
+    if (pressed(`Digit${i + 1}`)) seleccionarSkin(i);
+  }
 
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
@@ -562,10 +628,11 @@ function update(dt) {
 
 // ── Draw ──────────────────────────────────────────────────────────────────────
 function drawLifeIcon(x, y) {
+  const skin = skinActual();
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-Math.PI / 2);
-  ctx.strokeStyle = '#fff';
+  ctx.strokeStyle = skin.casco;
   ctx.lineWidth   = 1.2;
   ctx.lineJoin    = 'round';
   ctx.beginPath();
@@ -575,6 +642,13 @@ function drawLifeIcon(x, y) {
   ctx.lineTo(-6,  5);
   ctx.closePath();
   ctx.stroke();
+  if (skin.detalle) {
+    ctx.strokeStyle = skin.detalle;
+    ctx.beginPath();
+    ctx.moveTo( 5, 0);
+    ctx.lineTo(-1, 0);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -603,6 +677,13 @@ function drawHUD() {
     ctx.fillStyle = '#ffd24a';
     ctx.fillText(bonusText, W / 2, 48);
   }
+
+  const skin = skinActual();
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = skinNoticeTimer > 0 ? 1 : 0.55;
+  ctx.fillStyle = skin.casco;
+  ctx.fillText(`SKIN ${skinIndex + 1}/${SKINS.length}  ${skin.nombre}  [S]`, 14, H - 16);
+  ctx.globalAlpha = 1;
 }
 
 function drawOverlay(title, sub) {
