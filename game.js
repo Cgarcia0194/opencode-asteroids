@@ -32,6 +32,8 @@ const randInt = (min, max) => Math.floor(rand(min, max + 1));
 const VELOCIDAD_DURATION = 5;    // segundos de doble empuje
 const VELOCIDAD_MULT     = 2;
 const VELOCIDAD_COOLDOWN = 3;    // segundos de recarga tras terminar
+const TRIPLE_DURATION    = 5;    // segundos de triple disparo
+const TRIPLE_SPREAD      = 0.15; // rad entre balas del abanico
 const POWERUP_CHANCE     = 0.15;
 
 const ESTRELLA_SPEED     = 260;
@@ -225,12 +227,19 @@ class Ship {
     this.shootCooldown     = 0;
     this.velocidad         = 0;
     this.velocidadCooldown = 0;
+    this.triple            = 0;
     this.dead              = false;
   }
 
   activateVelocidad() {
     if (this.velocidad > 0 || this.velocidadCooldown > 0 || this.dead) return false;
     this.velocidad = VELOCIDAD_DURATION;
+    return true;
+  }
+
+  activateTriple() {
+    if (this.dead) return false;
+    this.triple = TRIPLE_DURATION;
     return true;
   }
 
@@ -244,6 +253,7 @@ class Ship {
     } else if (this.velocidadCooldown > 0) {
       this.velocidadCooldown = Math.max(0, this.velocidadCooldown - dt);
     }
+    if (this.triple > 0) this.triple = Math.max(0, this.triple - dt);
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
@@ -271,6 +281,13 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
+    if (this.triple > 0) {
+      return [
+        new Bullet(ox, oy, this.angle - TRIPLE_SPREAD),
+        new Bullet(ox, oy, this.angle),
+        new Bullet(ox, oy, this.angle + TRIPLE_SPREAD),
+      ];
+    }
     return [new Bullet(ox, oy, this.angle)];
   }
 
@@ -280,11 +297,12 @@ class Ship {
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
     const boosted = this.velocidad > 0;
+    const triple  = this.triple > 0;
 
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = boosted ? '#0ff' : '#fff';
+    ctx.strokeStyle = triple ? '#ff7b54' : boosted ? '#0ff' : '#fff';
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
 
@@ -344,11 +362,12 @@ class Particle {
   }
 }
 
-// ── Power-up de velocidad ─────────────────────────────────────────────────────
+// ── Power-ups (velocidad / triple disparo) ────────────────────────────────────
 class PowerUp {
-  constructor(x, y) {
+  constructor(x, y, type = 'velocidad') {
     this.x = x;
     this.y = y;
+    this.type = type;
     const angle = rand(0, Math.PI * 2);
     const speed = rand(15, 35);
     this.vx = Math.cos(angle) * speed;
@@ -367,9 +386,11 @@ class PowerUp {
 
   draw() {
     if (this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0) return;
+    const triple = this.type === 'triple';
+    const color  = triple ? '#ff7b54' : '#0ff';
     ctx.save();
     ctx.translate(this.x, this.y);
-    ctx.strokeStyle = '#0ff';
+    ctx.strokeStyle = color;
     ctx.lineWidth   = 1.5;
     ctx.beginPath();
     ctx.moveTo(0, -this.radius);
@@ -378,11 +399,11 @@ class PowerUp {
     ctx.lineTo(-this.radius, 0);
     ctx.closePath();
     ctx.stroke();
-    ctx.fillStyle = '#0ff';
+    ctx.fillStyle = color;
     ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('V', 0, 1);
+    ctx.fillText(triple ? 'T' : 'V', 0, 1);
     ctx.restore();
   }
 }
@@ -524,10 +545,9 @@ function update(dt) {
           bonusTimer = 2.5;
         } else {
           explode(a.x, a.y, a.size * 5);
-          if (Math.random() < POWERUP_CHANCE &&
-              ship.velocidad <= 0 && ship.velocidadCooldown <= 0 &&
-              powerUps.length === 0) {
-            powerUps.push(new PowerUp(a.x, a.y));
+          if (Math.random() < POWERUP_CHANCE && powerUps.length === 0) {
+            const type = Math.random() < 0.5 ? 'triple' : 'velocidad';
+            powerUps.push(new PowerUp(a.x, a.y, type));
           }
         }
         newAsteroids.push(...a.split());
@@ -537,11 +557,12 @@ function update(dt) {
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
   bullets   = bullets.filter(b => !b.dead);
 
-  // Nave vs power-up de velocidad
+  // Nave vs power-up
   for (const p of powerUps) {
     if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
       p.dead = true;
-      ship.activateVelocidad();
+      if (p.type === 'triple') ship.activateTriple();
+      else ship.activateVelocidad();
     }
   }
   powerUps = powerUps.filter(p => !p.dead);
@@ -591,12 +612,17 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
+  ctx.textAlign = 'left';
   if (ship.velocidad > 0) {
     ctx.fillStyle = '#0ff';
     ctx.fillText(`VELOCIDAD  ${ship.velocidad.toFixed(1)}s`, 14, 46);
   } else if (ship.velocidadCooldown > 0) {
     ctx.fillStyle = 'rgba(0, 255, 255, 0.45)';
     ctx.fillText(`VELOCIDAD  RECARGANDO ${ship.velocidadCooldown.toFixed(1)}s`, 14, 46);
+  }
+  if (ship.triple > 0) {
+    ctx.fillStyle = '#ff7b54';
+    ctx.fillText(`TRIPLE  ${ship.triple.toFixed(1)}s`, 14, 66);
   }
 
   if (bonusTimer > 0) {
