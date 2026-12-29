@@ -24,11 +24,13 @@ Luego visita `http://localhost:3000`.
 
 ## Controles
 
-| Tecla     | Acción     |
-| --------- | ---------- |
-| `←` `→`   | Rotar nave |
-| `↑`       | Propulsar  |
-| `Espacio` | Disparar   |
+| Tecla     | Acción                    |
+| --------- | ------------------------- |
+| `←` `→`   | Rotar nave                |
+| `↑`       | Propulsar                 |
+| `Espacio` | Disparar                  |
+| `S`       | Cambiar de skin           |
+| `1`–`5`   | Elegir skin directamente  |
 
 ## Puntuación
 
@@ -47,3 +49,4 @@ Luego visita `http://localhost:3000`.
 - Power-up de velocidad (rombo cian): al recogerlo duplica el empuje durante 5 s, con una breve recarga al terminar
 - Power-up de triple disparo (rombo naranja): al recogerlo, durante 5 s cada disparo lanza 3 balas en abanico; es independiente y combinable con el de velocidad
 - Estrella fugaz (estrella dorada con estela y destello): aparece cada 8–14 s, cruza en línea recta a alta velocidad y desaparece por tiempo sin partirse; al dispararle suma 500 puntos y una vida extra (tope 5)
+- 5 skins de nave (Clásica, Neón, Inferno, Fantasma y Titanio) con casco, llama, detalle y brillo propios; se cambian en partida con `S` o `1`–`5`, se reflejan en el HUD y se recuerda la última elegida
