@@ -43,6 +43,10 @@ const ESTRELLA_SPAWN_MIN = 8;
 const ESTRELLA_SPAWN_MAX = 14;
 const MAX_VIDAS          = 5;
 
+const SHIELD_DURATION    = 6;    // segundos de escudo activo
+const SHIELD_RADIUS      = 22;
+const MAX_ESCUDO_CARGAS  = 3;
+
 // ── Skins de la nave ──────────────────────────────────────────────────────────
 const SKINS = [
   { nombre: 'CLÁSICA',  casco: '#ffffff', llama: 'rgba(255, 130, 0, 0.85)',  boost: '#00ffff', detalle: null,      brillo: 0  },
@@ -269,6 +273,8 @@ class Ship {
     this.velocidad         = 0;
     this.velocidadCooldown = 0;
     this.triple            = 0;
+    this.escudo            = 0;
+    this.escudoCargas      = 0;
     this.dead              = false;
   }
 
@@ -284,10 +290,18 @@ class Ship {
     return true;
   }
 
+  activateEscudo() {
+    if (this.escudo > 0 || this.escudoCargas <= 0 || this.dead) return false;
+    this.escudoCargas--;
+    this.escudo = SHIELD_DURATION;
+    return true;
+  }
+
   update(dt) {
     if (this.dead) return;
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.escudo        > 0) this.escudo        = Math.max(0, this.escudo - dt);
     if (this.velocidad > 0) {
       this.velocidad = Math.max(0, this.velocidad - dt);
       if (this.velocidad === 0) this.velocidadCooldown = VELOCIDAD_COOLDOWN;
@@ -387,6 +401,21 @@ class Ship {
 
     ctx.restore();
   }
+
+  drawShield() {
+    if (this.dead || this.escudo <= 0) return;
+    const pulse = 0.7 + 0.3 * Math.sin(this.escudo * 10);
+    const alpha = this.escudo < 1 ? this.escudo * pulse : pulse;
+    ctx.save();
+    ctx.strokeStyle = `rgba(90, 170, 255, ${(alpha * 0.9).toFixed(2)})`;
+    ctx.fillStyle   = `rgba(90, 170, 255, ${(alpha * 0.12).toFixed(2)})`;
+    ctx.lineWidth   = 2;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, SHIELD_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 // ── Partículas (explosión) ────────────────────────────────────────────────────
@@ -422,12 +451,12 @@ class Particle {
   }
 }
 
-// ── Power-ups (velocidad / triple disparo) ────────────────────────────────────
+// ── Power-ups ─────────────────────────────────────────────────────────────────
 class PowerUp {
-  constructor(x, y, type = 'velocidad') {
+  constructor(x, y, tipo = 'velocidad') {
     this.x = x;
     this.y = y;
-    this.type = type;
+    this.tipo = tipo;
     const angle = rand(0, Math.PI * 2);
     const speed = rand(15, 35);
     this.vx = Math.cos(angle) * speed;
@@ -446,24 +475,29 @@ class PowerUp {
 
   draw() {
     if (this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0) return;
-    const triple = this.type === 'triple';
-    const color  = triple ? '#ff7b54' : '#0ff';
+    const esEscudo = this.tipo === 'escudo';
+    const esTriple = this.tipo === 'triple';
+    const color = esEscudo ? '#5af' : esTriple ? '#ff7b54' : '#0ff';
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.strokeStyle = color;
     ctx.lineWidth   = 1.5;
     ctx.beginPath();
-    ctx.moveTo(0, -this.radius);
-    ctx.lineTo(this.radius, 0);
-    ctx.lineTo(0, this.radius);
-    ctx.lineTo(-this.radius, 0);
-    ctx.closePath();
+    if (esEscudo) {
+      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(0, -this.radius);
+      ctx.lineTo(this.radius, 0);
+      ctx.lineTo(0, this.radius);
+      ctx.lineTo(-this.radius, 0);
+      ctx.closePath();
+    }
     ctx.stroke();
     ctx.fillStyle = color;
     ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(triple ? 'T' : 'V', 0, 1);
+    ctx.fillText(esEscudo ? 'E' : esTriple ? 'T' : 'V', 0, 1);
     ctx.restore();
   }
 }
@@ -582,6 +616,11 @@ function update(dt) {
     bullets.push(...ship.tryShoot());
   }
 
+  // Activar escudo
+  const shiftLeft  = pressed('ShiftLeft');
+  const shiftRight = pressed('ShiftRight');
+  if (shiftLeft || shiftRight) ship.activateEscudo();
+
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
   asteroids.forEach(a => a.update(dt));
@@ -612,8 +651,12 @@ function update(dt) {
         } else {
           explode(a.x, a.y, a.size * 5);
           if (Math.random() < POWERUP_CHANCE && powerUps.length === 0) {
-            const type = Math.random() < 0.5 ? 'triple' : 'velocidad';
-            powerUps.push(new PowerUp(a.x, a.y, type));
+            const tipos = [];
+            if (ship.velocidad <= 0 && ship.velocidadCooldown <= 0) tipos.push('velocidad');
+            if (ship.triple <= 0) tipos.push('triple');
+            if (ship.escudoCargas < MAX_ESCUDO_CARGAS) tipos.push('escudo');
+            if (tipos.length > 0)
+              powerUps.push(new PowerUp(a.x, a.y, tipos[randInt(0, tipos.length - 1)]));
           }
         }
         newAsteroids.push(...a.split());
@@ -623,25 +666,34 @@ function update(dt) {
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
   bullets   = bullets.filter(b => !b.dead);
 
-  // Nave vs power-up
+  // Nave vs power-ups
   for (const p of powerUps) {
     if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
       p.dead = true;
-      if (p.type === 'triple') ship.activateTriple();
-      else ship.activateVelocidad();
+      if (p.tipo === 'triple') ship.activateTriple();
+      else if (p.tipo === 'escudo') {
+        if (ship.escudoCargas < MAX_ESCUDO_CARGAS) ship.escudoCargas++;
+      } else {
+        ship.activateVelocidad();
+      }
     }
   }
   powerUps = powerUps.filter(p => !p.dead);
 
   // Nave vs asteroide
-  if (ship.invincible <= 0) {
-    for (const a of asteroids) {
-      if (dist(ship, a) < ship.radius + a.radius * 0.82) {
-        killShip();
-        break;
-      }
+  for (const a of asteroids) {
+    if (a.dead) continue;
+    if (ship.escudo > 0 && dist(ship, a) < SHIELD_RADIUS + a.radius * 0.82) {
+      a.dead = true;
+      explode(a.x, a.y, a.esEspecial ? 16 : a.size * 5,
+        a.esEspecial ? '255,210,90' : '90,170,255');
+    } else if (ship.invincible <= 0 &&
+               dist(ship, a) < ship.radius + a.radius * 0.82) {
+      killShip();
+      break;
     }
   }
+  asteroids = asteroids.filter(a => !a.dead);
 
   // Nivel completado
   if (asteroids.length === 0) nextLevel();
@@ -699,6 +751,14 @@ function drawHUD() {
     ctx.fillText(`TRIPLE  ${ship.triple.toFixed(1)}s`, 14, 66);
   }
 
+  if (ship.escudo > 0) {
+    ctx.fillStyle = '#5af';
+    ctx.fillText(`ESCUDO  ${ship.escudo.toFixed(1)}s  (${ship.escudoCargas}/${MAX_ESCUDO_CARGAS})`, 14, 86);
+  } else if (ship.escudoCargas > 0) {
+    ctx.fillStyle = '#5af';
+    ctx.fillText(`ESCUDO  ${ship.escudoCargas}/${MAX_ESCUDO_CARGAS}  (SHIFT)`, 14, 86);
+  }
+
   if (bonusTimer > 0) {
     ctx.fillStyle = '#ffd24a';
     ctx.fillText(bonusText, W / 2, 48);
@@ -731,6 +791,7 @@ function draw() {
   bullets.forEach(b => b.draw());
   powerUps.forEach(p => p.draw());
   ship.draw();
+  ship.drawShield();
 
   drawHUD();
 
